@@ -1,0 +1,35 @@
+name: verify-limiter
+on:
+  push:
+    branches: [verify-limiter]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore
+        run: ./restore.sh
+      - name: Run all Kubernetes tests
+        shell: bash
+        run: |
+          source activate.sh
+          dotnet build test/Kubernetes.Tests/Yarp.Kubernetes.Tests.csproj -c Release
+          failed=0
+          for app in $(find artifacts/bin -path '*Yarp.Kubernetes.Tests/Release/*' -type f -name 'Yarp.Kubernetes.Tests'); do
+            echo "== $app"
+            "$app" || failed=1
+          done
+          exit $failed
+      - name: Repeat the limiter tests
+        shell: bash
+        run: |
+          source activate.sh
+          app=$(find artifacts/bin -path '*Yarp.Kubernetes.Tests/Release/net10.0/*' -type f -name 'Yarp.Kubernetes.Tests' | head -1)
+          "$app" --help | head -40 || true
+          for i in $(seq 1 100); do
+            "$app" --filter-class Yarp.Kubernetes.Controller.Rate.Tests.LimiterTests > run.log 2>&1 || { cat run.log; exit 1; }
+          done
+          tail -15 run.log
